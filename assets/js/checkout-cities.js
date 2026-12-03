@@ -62,6 +62,11 @@
             return;
         }
 
+        // Keep the commune that was already chosen. Without this the options are rebuilt on every
+        // update_checkout and the customer loses their selection (the pick triggered the AJAX that
+        // rebuilt the very select they had chosen).
+        var currentValue = $citySelect.val() || '';
+
         var cities = getCitiesByState(stateCode);
         var placeholder = (window.mcws_city_params && window.mcws_city_params.placeholder)
             ? window.mcws_city_params.placeholder
@@ -82,7 +87,17 @@
             options += '<option value="' + label + '">' + label + '</option>';
         });
 
-        $citySelect.html(options).trigger('change.select2');
+        $citySelect.html(options);
+
+        if (currentValue) {
+            // If the commune does not belong to the new region the select falls back to empty.
+            $citySelect.val(currentValue);
+            if ($citySelect.val() !== currentValue) {
+                $citySelect.val('');
+            }
+        }
+
+        $citySelect.trigger('change.select2');
     }
 
     function bind(scopePrefix) {

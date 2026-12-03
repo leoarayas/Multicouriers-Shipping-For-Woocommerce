@@ -76,8 +76,42 @@ class MCWS_Chile_Address
         $current_country = WC()->checkout ? WC()->checkout->get_value($country_key) : '';
         $current_state = WC()->checkout ? WC()->checkout->get_value($state_key) : '';
 
+        // get_value() returns null when the customer has no value yet. Normalising here avoids
+        // "Illegal offset type" when the state is used as an array key further down (PHP 8).
+        if (!is_string($current_country)) {
+            $current_country = '';
+        }
+        if (!is_string($current_state)) {
+            $current_state = '';
+        }
+
+        // A guest with no saved address has no country yet (get_value() returns null), but the
+        // checkout renders the store's base country. Falling back to it keeps the commune field
+        // visible; without this the field disappeared because WooCommerce has no 'city' type.
+        if (empty($current_country) && function_exists('WC') && WC()->countries) {
+            $current_country = WC()->countries->get_base_country();
+        }
+
         if ($current_country !== 'CL') {
-            return $field;
+            if ($field !== '') {
+                return $field;
+            }
+
+            // WooCommerce has no 'city' field type, so the field arrives empty. Render a plain
+            // text input instead of dropping the field from the checkout.
+            $field_id = isset($args['id']) && $args['id'] !== '' ? $args['id'] : $key;
+            $field_classes = isset($args['class']) && is_array($args['class'])
+                ? $args['class']
+                : array('form-row-wide');
+
+            return sprintf(
+                '<p class="form-row %1$s" id="%2$s_field"><label for="%2$s">%3$s</label><span class="woocommerce-input-wrapper"><input type="text" class="input-text" name="%4$s" id="%2$s" value="%5$s" /></span></p>',
+                esc_attr(implode(' ', $field_classes)),
+                esc_attr($field_id),
+                esc_html((string) ($args['label'] ?? __('City', 'clevers-shipping-for-multicouriers'))),
+                esc_attr($key),
+                esc_attr((string) $value)
+            );
         }
 
         $cities_by_country = self::get_cities('CL');
@@ -97,8 +131,15 @@ class MCWS_Chile_Address
                 if (!is_array($region_communes)) {
                     continue;
                 }
-                foreach ($region_communes as $name) {
-                    $communes[$name] = $name;
+                foreach ($region_communes as $city_key => $city_data) {
+                    // The local dataset stores each commune as ['name' => ..., 'postal_code' => ...],
+                    // so the array key must not be used as an offset (PHP 8 TypeError).
+                    $city_name = is_array($city_data)
+                        ? (string) ($city_data['name'] ?? $city_key)
+                        : (string) $city_data;
+                    if ($city_name !== '') {
+                        $communes[$city_name] = $city_name;
+                    }
                 }
             }
         }

@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.2] - 2026-12-02
+
+### Fixed
+- The commune field disappeared from the classic checkout when the customer had no saved address yet. The rendered country falls back to the store's base country, but `get_value()` returned `null`, so the Chile branch was skipped and the field was dropped (WooCommerce has no `city` field type, so an empty field renders nothing). Now an empty country falls back to the base country, and countries other than CL render a plain text input instead of no field at all.
+- `TypeError: Illegal offset type` (PHP 8) when the customer had no region yet: `get_value()` returns `null` and it was used as an array key. Country and state are now normalised to strings, and the fallback that lists every commune uses the commune name as key instead of the raw dataset entry.
+- The commune chosen by the customer was lost on every checkout update: `renderCityOptions()` rebuilt the `<select>` without keeping the current value, so the pick that triggered the AJAX cleared itself. The current value is now restored (and reset to empty when the commune does not belong to the selected region).
+
 ## [1.2.1] - 2026-11-26
 
 ### Changed
