@@ -3,7 +3,7 @@
  * Plugin Name: Clevers Shipping for Multicouriers
  * Plugin URI: https://multicouriers.cl
  * Description: Shipping for Chile with fixed rates by commune/region and premium dynamic quotes via Multicouriers API.
- * Version: 1.2.2
+ * Version: 1.2.3
  * Requires at least: 6.0
  * Requires PHP: 7.4
  * Requires Plugins: woocommerce

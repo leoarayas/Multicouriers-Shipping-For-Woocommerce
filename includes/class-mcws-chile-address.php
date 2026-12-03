@@ -207,10 +207,21 @@ class MCWS_Chile_Address
         }
 
         if ($country === '') {
-            return self::$cities;
+            return apply_filters('mcws_cities', self::$cities, $country);
         }
 
-        return self::$cities[$country] ?? array();
+        $cities = self::$cities[$country] ?? array();
+
+        /**
+         * Filter the commune list shown in the checkout (and used for the rates).
+         *
+         * A store that only delivers to part of the country can trim the list here; the same
+         * filtered list feeds the select, the localized JS data and the postal code lookups.
+         *
+         * @param array  $cities  Region code => list of communes.
+         * @param string $country Country code.
+         */
+        return apply_filters('mcws_cities', $cities, $country);
     }
 
     public static function get_postal_codes(string $country = 'CL')
