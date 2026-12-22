@@ -224,6 +224,54 @@ class MCWS_Admin_Form_Handler
         exit;
     }
 
+    /**
+     * Guarda los settings de emisión de etiquetas.
+     *
+     * No valida contra `wc_get_order_statuses()` a propósito: una tienda puede
+     * registrar un estado propio después, y perder la configuración por un
+     * estado que WooCommerce no lista hoy sería peor que aceptarlo.
+     */
+    public static function handle_save_shipment_settings(): void
+    {
+        if (!current_user_can('manage_woocommerce')) {
+            wp_die(esc_html__('Not authorized', 'clevers-shipping-for-multicouriers'));
+        }
+
+        check_admin_referer('mcws_save_shipment_settings');
+
+        $trigger_status = isset($_POST['mcws_trigger_status']) ? sanitize_text_field((string) wp_unslash($_POST['mcws_trigger_status'])) : 'wc-processing';
+        $payment_type = isset($_POST['mcws_payment_type']) ? sanitize_text_field((string) wp_unslash($_POST['mcws_payment_type'])) : 'account';
+        if (!in_array($payment_type, array('account', 'on_delivery'), true)) {
+            $payment_type = 'account';
+        }
+
+        MCWS_Admin_Settings::set_shipment_settings(array(
+            'enabled' => self::posted_flag('mcws_shipments_enabled'),
+            'trigger_status' => $trigger_status,
+            'payment_type' => $payment_type,
+            'customer_tracking' => self::posted_flag('mcws_customer_tracking'),
+        ));
+
+        MCWS_Logger::info('Settings de envios actualizados', array(
+            'enabled' => self::posted_flag('mcws_shipments_enabled'),
+            'trigger_status' => $trigger_status,
+            'payment_type' => $payment_type,
+        ));
+
+        MCWS_Admin_Page_Renderer::set_notice('success', __('Label settings saved.', 'clevers-shipping-for-multicouriers'));
+
+        wp_safe_redirect(admin_url('admin.php?page=mcws-premium-status'));
+        exit;
+    }
+
+    /**
+     * Checkbox de un formulario admin: 'yes' si vino marcado.
+     */
+    private static function posted_flag(string $key): string
+    {
+        return isset($_POST[$key]) ? 'yes' : 'no';
+    }
+
     private static function import_line_to_row(string $line, string $scope, array &$imported): void
     {
         $line = trim($line);

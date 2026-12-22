@@ -144,6 +144,62 @@ class MCWS_Admin_Settings
         return $created;
     }
 
+    /**
+     * Settings de emisión de etiquetas, con defaults explícitos.
+     *
+     * `enabled` apagado por defecto: emitir crea una orden de flete real que se
+     * factura, así que no puede pasar por actualizar el plugin.
+     *
+     * `payment_type`:
+     *   - `account`: la tienda pagó el flete en el checkout (cargo a la cuenta
+     *     corriente del proyecto). El courier no le cobra nada al destinatario.
+     *   - `on_delivery`: "por pagar"; el destinatario paga el flete al recibir.
+     *
+     * @return array{enabled: string, trigger_status: string, payment_type: string, customer_tracking: string}
+     */
+    public static function get_shipment_settings(): array
+    {
+        $stored = get_option(MCWS_Admin::OPTION_SHIPMENT_SETTINGS, array());
+        if (!is_array($stored)) {
+            $stored = array();
+        }
+
+        $settings = array(
+            'enabled' => isset($stored['enabled']) && (string) $stored['enabled'] === 'yes' ? 'yes' : 'no',
+            'trigger_status' => isset($stored['trigger_status']) && trim((string) $stored['trigger_status']) !== ''
+                ? trim((string) $stored['trigger_status'])
+                : 'wc-processing',
+            'payment_type' => isset($stored['payment_type']) && (string) $stored['payment_type'] === 'on_delivery' ? 'on_delivery' : 'account',
+            'customer_tracking' => isset($stored['customer_tracking']) && (string) $stored['customer_tracking'] === 'yes' ? 'yes' : 'no',
+        );
+
+        return $settings;
+    }
+
+    /**
+     * @param array<string, mixed> $settings
+     */
+    public static function set_shipment_settings(array $settings): void
+    {
+        $trigger_status = isset($settings['trigger_status']) ? strtolower(trim((string) $settings['trigger_status'])) : 'wc-processing';
+        if ($trigger_status === '') {
+            $trigger_status = 'wc-processing';
+        }
+        if (strpos($trigger_status, 'wc-') !== 0) {
+            $trigger_status = 'wc-' . $trigger_status;
+        }
+
+        update_option(
+            MCWS_Admin::OPTION_SHIPMENT_SETTINGS,
+            array(
+                'enabled' => isset($settings['enabled']) && (string) $settings['enabled'] === 'yes' ? 'yes' : 'no',
+                'trigger_status' => $trigger_status,
+                'payment_type' => isset($settings['payment_type']) && (string) $settings['payment_type'] === 'on_delivery' ? 'on_delivery' : 'account',
+                'customer_tracking' => isset($settings['customer_tracking']) && (string) $settings['customer_tracking'] === 'yes' ? 'yes' : 'no',
+            )
+        );
+    }
+
     public static function get_first_dynamic_settings(): array
     {
         global $wpdb;

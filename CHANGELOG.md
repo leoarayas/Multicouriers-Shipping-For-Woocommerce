@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Label emission (A8a).** An order that reaches a configurable status can now create its freight order in Multicouriers and print the label from a new "Multicouriers shipment" panel on the order screen: shipment status, freight order number, tracking link, **View label**, error reason, **Retry** on `failed`, **Sync with Multicouriers**, and a minimal form (RUT + commune) that completes the receiver data when the checkout did not collect it. Off by default: emitting creates a real freight order that the courier invoices. The order status is never changed when emission fails.
+- **Shipment client (A7).** `MCWS_Api_Client` gained `create_shipment()` (reads 202 created, 200 idempotent replay and 409 reference conflict with the existing id), `get_shipment()`, `get_tracking()`, `resubmit_shipment()`, `resolve_shipment()`, `get_communes()` and `get_courier_cities()`. GET requests sign the empty body, which is what the API middleware expects. Shipments deliberately bypass the quote circuit breaker: skipping an emission would hide the real reason and leave the store without a label.
+- **Customer tracking view**, behind a setting that is off by default: tracking number and label link under the order details in "My account".
+- The commune of a shipment is resolved from the order city through the public city catalog, then offered as a `<select>` with the courier commune codes; the chosen `code` is stored as `_mcws_commune_code`.
+- `readme.txt` now discloses the shipment, commune and city-catalog endpoints and the personal data sent when a label is created.
+- Tests: `tests/ShipmentClientTest.php`, `tests/ShipmentPayloadTest.php` and `tests/shipment-client-test.php`, with a queued HTTP stub so the suite never reaches the network.
+
 ## [1.2.3] - 2026-12-02
 
 ### Added

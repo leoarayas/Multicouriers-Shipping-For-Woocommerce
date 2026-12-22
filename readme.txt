@@ -57,6 +57,9 @@ Multicouriers (`https://multicouriers.cl/`)
 * `https://app.multicouriers.cl/api/v1/project/status` (premium diagnostics/status)
 * `https://app.multicouriers.cl/api/v1/token/rotate` (premium token rotation from admin)
 * `https://app.multicouriers.cl/api/v1/token/rotations` (premium token rotation history from admin)
+* `https://app.multicouriers.cl/api/v1/shipments` and `.../shipments/{id}` (freight order creation, status, retry and reconciliation; admin and order-status triggered)
+* `https://app.multicouriers.cl/api/v1/communes` (commune catalog used to complete the receiver commune of a shipment; admin order panel)
+* `https://app.multicouriers.cl/api/cities/courier` (public city catalog with courier codes; admin order panel, read-only)
 * `https://app.multicouriers.cl/api/chile/cities` (Chile cities/postal codes dataset; admin/maintenance contexts)
 
 = When data is sent =
@@ -64,6 +67,7 @@ Multicouriers (`https://multicouriers.cl/`)
 * During shipping quote calculation when the premium dynamic shipping method is enabled and configured.
 * When the store administrator runs diagnostics, project status refresh, or token actions from `WooCommerce > Multicouriers Premium`.
 * When the plugin refreshes the Chile cities dataset (admin/maintenance contexts).
+* When label emission is enabled and an order reaches the configured status, and when the store administrator creates, syncs or retries a shipment from the order panel.
 
 = What data is sent =
 
@@ -77,7 +81,16 @@ For premium quotes and diagnostics, the plugin may send:
 * Selected couriers
 * Correlation and request metadata headers used for diagnostics
 
-For the Chile cities dataset endpoint, the plugin performs a read-only request and sends no customer personal data.
+For shipment creation, the plugin sends the data the courier needs to print the label:
+
+* Order reference (the order ID on this store)
+* Receiver name, last names, RUT, email, phone, address, apartment and commune code
+* Declared value (order subtotal), package weight and dimensions, and the order line descriptions and quantities
+* Freight payment type (store account or paid on delivery) and delivery type
+
+For the city and commune catalogs, the plugin performs a read-only request and sends no customer personal data.
+
+Shipment data is sent to Multicouriers only, which forwards it to the courier that issues the freight order. The plugin never talks to the courier directly and never stores courier credentials.
 
 = Service terms and privacy =
 
