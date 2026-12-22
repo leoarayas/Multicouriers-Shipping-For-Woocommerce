@@ -15,6 +15,7 @@ $test_files = array(
     __DIR__ . '/utils-test.php',
     __DIR__ . '/uninstall-test.php',
     __DIR__ . '/api-client-signature-test.php',
+    __DIR__ . '/shipment-client-test.php',
 );
 
 echo "Multicouriers Shipping for WooCommerce - Test Suite\n";

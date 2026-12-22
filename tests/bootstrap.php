@@ -212,3 +212,7 @@ function mcws_assert_count(int $expected, array $array, string $message): void
 {
     MCWS_TestRunner::assert_count($expected, $array, $message);
 }
+
+// WordPress HTTP + i18n + transient shims. Tests never hit the network: every
+// request must be queued with mcws_test_queue_http().
+require_once __DIR__ . '/http-stubs.php';

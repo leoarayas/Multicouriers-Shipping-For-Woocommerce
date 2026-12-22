@@ -107,14 +107,117 @@ class WC_Order
     /** @param string $postcode */
     public function set_shipping_postcode($postcode): void {}
 
+    /** @return string */
+    public function get_billing_first_name() { return ''; }
+
+    /** @return string */
+    public function get_shipping_first_name() { return ''; }
+
+    /** @return string */
+    public function get_billing_last_name() { return ''; }
+
+    /** @return string */
+    public function get_shipping_last_name() { return ''; }
+
+    /** @return string */
+    public function get_billing_email() { return ''; }
+
+    /** @return string */
+    public function get_billing_phone() { return ''; }
+
+    /** @return string */
+    public function get_shipping_phone() { return ''; }
+
+    /** @return string */
+    public function get_billing_address_1() { return ''; }
+
+    /** @return string */
+    public function get_shipping_address_1() { return ''; }
+
+    /** @return string */
+    public function get_billing_address_2() { return ''; }
+
+    /** @return string */
+    public function get_shipping_address_2() { return ''; }
+
+    /** @return float */
+    public function get_subtotal() { return 0.0; }
+
+    /** @return string */
+    public function get_edit_order_url() { return ''; }
+
+    /** @return array<int, WC_Order_Item_Product> */
+    public function get_items() { return array(); }
+
+    /** @return array<int, WC_Order_Item_Shipping> */
+    public function get_shipping_methods() { return array(); }
+
+    /**
+     * @param string $key
+     * @param bool $single
+     * @return mixed
+     */
+    public function get_meta($key = '', $single = true) { return ''; }
+
     /**
      * @param string $key
      * @param mixed $value
      */
     public function update_meta_data($key, $value): void {}
 
+    /** @param string $key */
+    public function delete_meta_data($key): void {}
+
     /** @return int */
     public function save() { return 0; }
+}
+
+class WC_Order_Item_Product
+{
+    /** @return int|float */
+    public function get_quantity() { return 0; }
+
+    /** @return string */
+    public function get_name() { return ''; }
+
+    /** @return WC_Product|null */
+    public function get_product() { return null; }
+}
+
+class WC_Order_Item_Shipping
+{
+    /** @return string */
+    public function get_method_title() { return ''; }
+
+    /** @return string */
+    public function get_name() { return ''; }
+
+    /**
+     * @param string $key
+     * @return mixed
+     */
+    public function get_meta($key = '') { return ''; }
+}
+
+class WC_Product
+{
+    /** @return int */
+    public function get_id() { return 0; }
+
+    /** @return int */
+    public function get_shipping_class_id() { return 0; }
+
+    /** @return string */
+    public function get_weight() { return ''; }
+
+    /** @return string */
+    public function get_height() { return ''; }
+
+    /** @return string */
+    public function get_width() { return ''; }
+
+    /** @return string */
+    public function get_length() { return ''; }
 }
 
 class WC_Cart
