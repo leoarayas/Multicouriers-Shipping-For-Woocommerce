@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - The order panel no longer nests a `<form>` inside the order form, which HTML does not allow: the browser dropped the inner form, so **Create shipment** and **Retry** submitted the order and the shipment was never created. The controls now reference a form printed at the end of the page with the `form` attribute.
-- The RUT and commune can be corrected on a `failed` shipment: the panel only offered **Retry**, which resent the same rejected data.
-- Address split no longer mistakes a street for an apartment: "La Torre 742" was parsed as street "La", no number and apartment "742". Only `depto`/`dpto`/`departamento`/`oficina` markers are treated as a unit.
+- The RUT and commune can be corrected on a `failed` shipment: **Retry** now sends the current order data instead of the rejected one.
+- Address split no longer mistakes a street for an apartment: "La Torre 742" was parsed as street "La", no number and apartment "742". `casa`, `block` and `torre` are only treated as a unit after the street number, and markers inside a word ("Pasaje Sofia") are ignored.
 - The billing apartment is no longer sent when the order ships to a different address that has no apartment.
 - The item description no longer repeats the quantity: the label showed "Polera (2) (2)".
 

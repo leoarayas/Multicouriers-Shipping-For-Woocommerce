@@ -187,9 +187,25 @@ class MCWS_Order_Panel
         $stored_commune_code = trim((string) $order->get_meta(MCWS_Shipment_Service::META_COMMUNE_CODE));
         $stored_commune_name = trim((string) $order->get_meta(MCWS_Shipment_Service::META_COMMUNE_NAME));
 
+        // On retry the commune may be the rejected value, so it stays editable.
         $options = null;
-        if ($stored_commune_code === '') {
+        if ($stored_commune_code === '' || $action === self::ACTION_RETRY) {
             $options = MCWS_Shipment_Service::get_commune_options($order);
+        }
+
+        if ($stored_commune_code !== '' && is_array($options)) {
+            if (!$options['ok'] || empty($options['communes'])) {
+                // The list is unavailable: keep the stored commune so the RUT can still be fixed.
+                $options = null;
+            } elseif (!in_array($stored_commune_code, array_map('strval', array_column($options['communes'], 'code')), true)) {
+                array_unshift($options['communes'], array(
+                    'code' => $stored_commune_code,
+                    'name' => $stored_commune_name !== '' ? $stored_commune_name : $stored_commune_code,
+                ));
+            }
+        }
+
+        if ($stored_commune_code === '') {
             if (!$options['ok']) {
                 echo '<p class="description">' . esc_html($options['error']) . '</p>';
 
@@ -207,7 +223,7 @@ class MCWS_Order_Panel
         echo '<p><label for="mcws-shipment-rut"><strong>' . esc_html__('RUT', 'clevers-shipping-for-multicouriers') . '</strong></label><br />';
         echo '<input form="' . esc_attr($form_id) . '" id="mcws-shipment-rut" name="mcws_rut" type="text" class="widefat" value="' . esc_attr($stored_rut) . '" placeholder="12345678-9" /></p>';
 
-        if ($stored_commune_code !== '') {
+        if ($stored_commune_code !== '' && $options === null) {
             echo '<p><strong>' . esc_html__('Commune:', 'clevers-shipping-for-multicouriers') . '</strong> ' . esc_html($stored_commune_name !== '' ? $stored_commune_name : $stored_commune_code) . '</p>';
             echo '<input form="' . esc_attr($form_id) . '" type="hidden" name="mcws_commune_code" value="' . esc_attr($stored_commune_code) . '" />';
             if ($stored_commune_name !== '') {
@@ -217,7 +233,7 @@ class MCWS_Order_Panel
 
         if (is_array($options) && !empty($options['communes'])) {
             $communes = $options['communes'];
-            $selected = count($communes) === 1 ? (string) $communes[0]['code'] : '';
+            $selected = count($communes) === 1 ? (string) $communes[0]['code'] : $stored_commune_code;
             $commune_label = count($communes) === 1
                 ? __('Commune:', 'clevers-shipping-for-multicouriers')
                 : __('Choose the commune:', 'clevers-shipping-for-multicouriers');
@@ -277,6 +293,12 @@ class MCWS_Order_Panel
         }
 
         if ($commune_code !== '' && preg_match('/^[0-9A-Za-z\-]+$/', $commune_code) === 1) {
+            if ($commune_name === '') {
+                // The select only posts the code.
+                $options = MCWS_Shipment_Service::get_commune_options($order);
+                $names = array_column($options['communes'], 'name', 'code');
+                $commune_name = (string) ($names[$commune_code] ?? '');
+            }
             $order->update_meta_data(MCWS_Shipment_Service::META_COMMUNE_CODE, $commune_code);
             $order->update_meta_data(MCWS_Shipment_Service::META_COMMUNE_NAME, $commune_name);
             $changed = true;
@@ -382,7 +404,8 @@ class MCWS_Order_Panel
             echo '<form id="' . esc_attr($id) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:none;">';
             echo '<input type="hidden" name="action" value="' . esc_attr($form['action']) . '" />';
             echo '<input type="hidden" name="mcws_order_id" value="' . esc_attr((string) $form['order_id']) . '" />';
-            wp_nonce_field($form['action'] . '_' . $form['order_id'], '_wpnonce', true, false);
+            // Not wp_nonce_field(): it adds id="_wpnonce", which the order form already uses.
+            echo '<input type="hidden" name="_wpnonce" value="' . esc_attr(wp_create_nonce($form['action'] . '_' . $form['order_id'])) . '" />';
             echo '</form>';
         }
     }

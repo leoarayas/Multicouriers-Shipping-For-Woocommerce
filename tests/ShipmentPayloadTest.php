@@ -57,6 +57,31 @@ class ShipmentPayloadTest extends TestCase
         );
     }
 
+    /**
+     * @dataProvider addresses
+     */
+    public function test_splits_real_world_addresses(string $address_1, string $address_2, array $expected): void
+    {
+        $this->assertSame($expected, MCWS_Shipment_Service::split_address($address_1, $address_2));
+    }
+
+    public function addresses(): array
+    {
+        return array(
+            'house after the number' => array('Las Rosas 100 casa 5', '', array('Las Rosas', '100', '5')),
+            'marker inside a word' => array('Pasaje Sofia', '', array('Pasaje Sofia', 'S/N', '')),
+            'marker inside a longer word' => array('Pasaje Casablanca', '', array('Pasaje Casablanca', 'S/N', '')),
+            'marker as street name' => array('Pasaje Oficina Alianza', '', array('Pasaje Oficina Alianza', 'S/N', '')),
+            'street with a common ending' => array('Calle Picasa 123', '', array('Calle Picasa', '123', '')),
+            'office' => array('Los Olmos 12 of. 4', '', array('Los Olmos', '12', '4')),
+            'marker glued to the unit' => array('Los Olmos 12 depto302', '', array('Los Olmos', '12', '302')),
+            'letter and number unit' => array('Los Olmos 12, Dpto. B-12', '', array('Los Olmos', '12', 'B-12')),
+            'two units' => array('Las Rosas 100 torre B depto 5', '', array('Las Rosas', '100', 'torre B depto 5')),
+            'unit split across both lines' => array('Las Rosas 100 torre B', 'depto 5', array('Las Rosas', '100', 'torre B depto 5')),
+            'unit repeated in both lines' => array('Las Rosas 100 depto 5', 'depto 5', array('Las Rosas', '100', 'depto 5')),
+        );
+    }
+
     public function test_keeps_address_2_as_apartment(): void
     {
         $this->assertSame(

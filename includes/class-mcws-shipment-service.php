@@ -240,7 +240,28 @@ class MCWS_Shipment_Service
             return self::result(false, 0, $shipment_id, __('The Multicouriers API key is not configured.', 'clevers-shipping-for-multicouriers'), 'missing_api_key', false);
         }
 
-        $response = $client->resubmit_shipment($shipment_id);
+        $built = self::build_payload($order);
+        if (!empty($built['missing'])) {
+            $message = sprintf(
+                /* translators: %s: comma separated list of the missing receiver fields. */
+                __('The shipment was not retried. Missing: %s.', 'clevers-shipping-for-multicouriers'),
+                implode(', ', $built['missing'])
+            );
+            self::store_error($order, $message, 'missing_data');
+
+            return self::result(false, 0, $shipment_id, $message, 'missing_data', false);
+        }
+
+        // `/resubmit` replays the payload stored on the server, so corrected data
+        // has to travel in a create: on a failed shipment the server updates that
+        // same shipment and queues it again. If nothing changed it only answers
+        // with the failed shipment (200), and then a plain resubmit is needed.
+        $response = $client->create_shipment($built['payload']);
+        $remote_status = is_array($response['shipment']) ? strtolower((string) ($response['shipment']['status'] ?? '')) : '';
+        if ($response['ok'] && (int) $response['status'] === 200 && $remote_status === 'failed') {
+            $response = $client->resubmit_shipment($shipment_id);
+        }
+
         if (!$response['ok']) {
             self::store_error($order, $response['error'], $response['error_code']);
 
@@ -782,18 +803,49 @@ class MCWS_Shipment_Service
         $street = trim(preg_replace('/\s+/', ' ', $address_1) ?? '');
         $apartment = trim($address_2);
 
-        // Sólo unidades dentro de la dirección ("depto 302", "oficina 4").
-        // "torre", "block" y "casa" quedan fuera: "La Torre 742" es una calle
-        // con número, no un departamento.
-        if (preg_match('/^(.*?)[,;]?\s*(?:depto|dpto|departamento|oficina|of)\.?\s*([\w\-]+)\s*$/iu', $street, $matches) === 1) {
-            $candidate_street = trim((string) $matches[1], " ,;");
+        // A unit is a marker plus a value with digits or a single letter ("depto
+        // 302", "torre B"), so street names such as "Pasaje Sofia" stay whole.
+        // "casa", "block" and "torre" only count after the street number: "La
+        // Torre 742" is a street.
+        $unit = '(?:\d[\w\-]*|[a-z]\-?\d*)';
+        $patterns = array(
+            '/^(.*?)(?<![\p{L}])((?:departamento|depto|dpto|oficina|of)\b\.?\s*(' . $unit . '))$/iu',
+            '/^(.*?)(?<![\p{L}])((?:departamento|depto|dpto|oficina|of)(\d[\w\-]*))$/iu',
+            '/^(.*\s\d+[a-z]?[\s,;]+)((?:casa|block|torre)\s*\.?\s*(' . $unit . '))$/iu',
+        );
 
-            if ($candidate_street !== '') {
+        $units = array();
+        do {
+            $found = false;
+            foreach ($patterns as $pattern) {
+                if (preg_match($pattern, $street, $matches) !== 1) {
+                    continue;
+                }
+
+                $candidate_street = trim((string) $matches[1], ' ,;');
+                if ($candidate_street === '') {
+                    continue;
+                }
+
                 $street = $candidate_street;
-                if ($apartment === '') {
-                    $apartment = trim((string) $matches[2]);
+                array_unshift($units, array('text' => $matches[2], 'value' => $matches[3]));
+                $found = true;
+                break;
+            }
+        } while ($found);
+
+        if ($apartment === '' && count($units) === 1) {
+            $apartment = (string) $units[0]['value'];
+        } elseif (count($units) > 0) {
+            // Several units ("torre B depto 5") keep their markers: dropping one
+            // would send the parcel to the wrong door.
+            $texts = array();
+            foreach ($units as $row) {
+                if ($apartment === '' || preg_match('/(?<![\w])' . preg_quote((string) $row['value'], '/') . '(?![\w])/iu', $apartment) !== 1) {
+                    $texts[] = (string) $row['text'];
                 }
             }
+            $apartment = trim(implode(' ', $texts) . ' ' . $apartment);
         }
 
         $number = 'S/N';
