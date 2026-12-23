@@ -302,7 +302,13 @@ class MCWS_Shipment_Service
         $shipping_phone = method_exists($order, 'get_shipping_phone') ? (string) $order->get_shipping_phone() : '';
         $phone = self::pick($shipping_phone, $order->get_billing_phone());
         $address_1 = self::pick($order->get_shipping_address_1(), $order->get_billing_address_1());
-        $address_2 = self::pick($order->get_shipping_address_2(), $order->get_billing_address_2());
+
+        // Si el pedido se envía a otra dirección, el depto de facturación no
+        // aplica: se toma el de la dirección de envío aunque venga vacío.
+        $shipping_address_1 = trim((string) $order->get_shipping_address_1());
+        $address_2 = $shipping_address_1 !== ''
+            ? (string) $order->get_shipping_address_2()
+            : self::pick($order->get_billing_address_2());
         $rut = self::pick((string) $order->get_meta('_billing_rut'));
         $commune_code = self::pick((string) $order->get_meta(self::META_COMMUNE_CODE));
 
@@ -419,7 +425,9 @@ class MCWS_Shipment_Service
             }
 
             $items[] = array(
-                'description' => sprintf('%s (%d)', $description, $quantity),
+                // La cantidad viaja en su propio campo y el servidor arma la
+                // descripción "Polera (2)": repetirla acá daba "Polera (2) (2)".
+                'description' => $description,
                 'quantity' => $quantity,
             );
         }
@@ -774,10 +782,17 @@ class MCWS_Shipment_Service
         $street = trim(preg_replace('/\s+/', ' ', $address_1) ?? '');
         $apartment = trim($address_2);
 
-        if (preg_match('/^(.*?)[,;]?\s*(?:depto|dpto|departamento|oficina|of\.?|casa|block|torre)\s*\.?\s*([\w\-]+)\s*$/iu', $street, $matches) === 1) {
-            $street = trim((string) $matches[1]);
-            if ($apartment === '') {
-                $apartment = trim((string) $matches[2]);
+        // Sólo unidades dentro de la dirección ("depto 302", "oficina 4").
+        // "torre", "block" y "casa" quedan fuera: "La Torre 742" es una calle
+        // con número, no un departamento.
+        if (preg_match('/^(.*?)[,;]?\s*(?:depto|dpto|departamento|oficina|of)\.?\s*([\w\-]+)\s*$/iu', $street, $matches) === 1) {
+            $candidate_street = trim((string) $matches[1], " ,;");
+
+            if ($candidate_street !== '') {
+                $street = $candidate_street;
+                if ($apartment === '') {
+                    $apartment = trim((string) $matches[2]);
+                }
             }
         }
 

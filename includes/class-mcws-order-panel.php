@@ -29,11 +29,26 @@ class MCWS_Order_Panel
 
     private const BOX_ID = 'mcws-order-shipment';
 
+    /**
+     * Formularios reales del panel, impresos en el footer del admin.
+     *
+     * El panel se dibuja dentro del formulario del pedido y HTML no permite
+     * anidar formularios: el navegador descarta el interno y el submit termina
+     * guardando el pedido en vez de emitir el envío. Por eso los controles se
+     * asocian con el atributo `form` a un formulario vacío que se imprime
+     * fuera, al final de la página.
+     *
+     * @var array<string, array{action: string, order_id: int}>
+     */
+    private static $forms = array();
+
     public static function init(): void
     {
         // 20: después de WooCommerce, que registra sus propios meta boxes.
         add_action('add_meta_boxes', array(__CLASS__, 'register_post_storage_box'), 20);
         add_action('add_meta_boxes_woocommerce_page_wc-orders', array(__CLASS__, 'register_hpos_box'), 20);
+
+        add_action('admin_footer', array(__CLASS__, 'render_forms'));
 
         add_action('admin_post_' . self::ACTION_EMIT, array(__CLASS__, 'handle_emit'));
         add_action('admin_post_' . self::ACTION_RETRY, array(__CLASS__, 'handle_retry'));
@@ -126,15 +141,19 @@ class MCWS_Order_Panel
             }
 
             if ($status === 'failed') {
-                echo self::form_open(self::ACTION_RETRY, $order);
-                submit_button(__('Retry', 'clevers-shipping-for-multicouriers'), 'secondary', 'submit', false);
-                echo '</form>';
+                // Un rechazo por datos (RUT, comuna) se arregla corrigiéndolos
+                // acá mismo: reintentar con los mismos datos vuelve a fallar.
+                self::render_receiver_form(
+                    $order,
+                    self::ACTION_RETRY,
+                    __('Retry', 'clevers-shipping-for-multicouriers')
+                );
             }
 
             if (!MCWS_Shipment_Service::is_terminal($status)) {
-                echo self::form_open(self::ACTION_SYNC, $order);
-                submit_button(__('Sync with Multicouriers', 'clevers-shipping-for-multicouriers'), 'secondary', 'submit', false);
-                echo '</form>';
+                $form_id = self::form_target(self::ACTION_SYNC, $order);
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML armado con esc_*.
+                echo self::submit_button_html($form_id, __('Sync with Multicouriers', 'clevers-shipping-for-multicouriers'));
             }
 
             $updated_at = trim((string) $order->get_meta(MCWS_Shipment_Service::META_UPDATED_AT));
@@ -150,7 +169,7 @@ class MCWS_Order_Panel
             echo '<p class="description">' . esc_html__('Automatic shipment creation is off. You can still create the shipment for this order below.', 'clevers-shipping-for-multicouriers') . '</p>';
         }
 
-        self::render_emit_form($order);
+        self::render_receiver_form($order, self::ACTION_EMIT, __('Create shipment', 'clevers-shipping-for-multicouriers'));
     }
 
     /**
@@ -158,8 +177,11 @@ class MCWS_Order_Panel
      * comuna. El select se llena con las comunas de la ciudad del pedido, que es
      * lo que la emisión necesita (la cotización trabaja a nivel ciudad; el
      * courier emite por comuna).
+     *
+     * Los controles llevan el atributo `form` porque el panel se dibuja dentro
+     * del formulario del pedido; el formulario real se imprime en el footer.
      */
-    private static function render_emit_form(WC_Order $order): void
+    private static function render_receiver_form(WC_Order $order, string $action, string $label): void
     {
         $stored_rut = trim((string) $order->get_meta('_billing_rut'));
         $stored_commune_code = trim((string) $order->get_meta(MCWS_Shipment_Service::META_COMMUNE_CODE));
@@ -180,27 +202,28 @@ class MCWS_Order_Panel
             }
         }
 
-        echo self::form_open(self::ACTION_EMIT, $order);
+        $form_id = self::form_target($action, $order);
+
         echo '<p><label for="mcws-shipment-rut"><strong>' . esc_html__('RUT', 'clevers-shipping-for-multicouriers') . '</strong></label><br />';
-        echo '<input id="mcws-shipment-rut" name="mcws_rut" type="text" class="widefat" value="' . esc_attr($stored_rut) . '" placeholder="12345678-9" /></p>';
+        echo '<input form="' . esc_attr($form_id) . '" id="mcws-shipment-rut" name="mcws_rut" type="text" class="widefat" value="' . esc_attr($stored_rut) . '" placeholder="12345678-9" /></p>';
 
         if ($stored_commune_code !== '') {
             echo '<p><strong>' . esc_html__('Commune:', 'clevers-shipping-for-multicouriers') . '</strong> ' . esc_html($stored_commune_name !== '' ? $stored_commune_name : $stored_commune_code) . '</p>';
-            echo '<input type="hidden" name="mcws_commune_code" value="' . esc_attr($stored_commune_code) . '" />';
+            echo '<input form="' . esc_attr($form_id) . '" type="hidden" name="mcws_commune_code" value="' . esc_attr($stored_commune_code) . '" />';
             if ($stored_commune_name !== '') {
-                echo '<input type="hidden" name="mcws_commune_name" value="' . esc_attr($stored_commune_name) . '" />';
+                echo '<input form="' . esc_attr($form_id) . '" type="hidden" name="mcws_commune_name" value="' . esc_attr($stored_commune_name) . '" />';
             }
         }
 
         if (is_array($options) && !empty($options['communes'])) {
             $communes = $options['communes'];
             $selected = count($communes) === 1 ? (string) $communes[0]['code'] : '';
-            $label = count($communes) === 1
+            $commune_label = count($communes) === 1
                 ? __('Commune:', 'clevers-shipping-for-multicouriers')
                 : __('Choose the commune:', 'clevers-shipping-for-multicouriers');
 
-            echo '<p><label for="mcws-shipment-commune"><strong>' . esc_html($label) . '</strong></label><br />';
-            echo '<select id="mcws-shipment-commune" name="mcws_commune_code" class="widefat">';
+            echo '<p><label for="mcws-shipment-commune"><strong>' . esc_html($commune_label) . '</strong></label><br />';
+            echo '<select form="' . esc_attr($form_id) . '" id="mcws-shipment-commune" name="mcws_commune_code" class="widefat">';
             if (count($communes) > 1) {
                 echo '<option value="">' . esc_html__('Select a commune', 'clevers-shipping-for-multicouriers') . '</option>';
             }
@@ -210,19 +233,41 @@ class MCWS_Order_Panel
             echo '</select></p>';
         }
 
-        submit_button(__('Create shipment', 'clevers-shipping-for-multicouriers'), 'primary', 'submit', false);
-        echo '</form>';
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- HTML armado con esc_*.
+        echo self::submit_button_html($form_id, $label, 'primary');
     }
 
     public static function handle_emit(): void
     {
         $order = self::guard(self::ACTION_EMIT);
 
+        self::store_receiver_data($order);
+
+        self::finish($order, MCWS_Shipment_Service::create_for_order($order));
+    }
+
+    public static function handle_retry(): void
+    {
+        $order = self::guard(self::ACTION_RETRY);
+
+        // El reintento también acepta el RUT y la comuna corregidos: un rechazo
+        // del courier por datos se arregla desde el mismo panel.
+        self::store_receiver_data($order);
+
+        self::finish($order, MCWS_Shipment_Service::resubmit_order($order));
+    }
+
+    /**
+     * Guarda el RUT y la comuna que llegan del panel, si vienen.
+     */
+    private static function store_receiver_data(WC_Order $order): void
+    {
         $rut = isset($_POST['mcws_rut']) ? sanitize_text_field((string) wp_unslash($_POST['mcws_rut'])) : '';
         $commune_code = isset($_POST['mcws_commune_code']) ? sanitize_text_field((string) wp_unslash($_POST['mcws_commune_code'])) : '';
         $commune_name = isset($_POST['mcws_commune_name']) ? sanitize_text_field((string) wp_unslash($_POST['mcws_commune_name'])) : '';
 
         $changed = false;
+
         if ($rut !== '') {
             // El RUT es el `_billing_rut` del pedido: se guarda ahí para que la
             // próxima emisión (y el resto del plugin) lo encuentre en el mismo
@@ -240,15 +285,6 @@ class MCWS_Order_Panel
         if ($changed) {
             $order->save();
         }
-
-        self::finish($order, MCWS_Shipment_Service::create_for_order($order));
-    }
-
-    public static function handle_retry(): void
-    {
-        $order = self::guard(self::ACTION_RETRY);
-
-        self::finish($order, MCWS_Shipment_Service::resubmit_order($order));
     }
 
     public static function handle_sync(): void
@@ -319,14 +355,41 @@ class MCWS_Order_Panel
         return $order;
     }
 
-    private static function form_open(string $action, WC_Order $order): string
+    /**
+     * Registra el formulario que van a usar los controles del panel y devuelve
+     * su id. El formulario real se imprime en `render_forms()`.
+     */
+    private static function form_target(string $action, WC_Order $order): string
     {
-        $html = '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="margin:0 0 8px;">';
-        $html .= '<input type="hidden" name="action" value="' . esc_attr($action) . '" />';
-        $html .= '<input type="hidden" name="mcws_order_id" value="' . esc_attr((string) $order->get_id()) . '" />';
-        $html .= wp_nonce_field($action . '_' . $order->get_id(), '_wpnonce', true, false);
+        $id = 'mcws-' . sanitize_key($action) . '-' . $order->get_id();
 
-        return $html;
+        self::$forms[$id] = array(
+            'action' => $action,
+            'order_id' => (int) $order->get_id(),
+        );
+
+        return $id;
+    }
+
+    /**
+     * Formularios vacíos del panel. Se imprimen al final de la página, fuera
+     * del formulario del pedido: los controles se asocian con el atributo
+     * `form` y el submit va a admin-post.php sin anidar formularios.
+     */
+    public static function render_forms(): void
+    {
+        foreach (self::$forms as $id => $form) {
+            echo '<form id="' . esc_attr($id) . '" method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="display:none;">';
+            echo '<input type="hidden" name="action" value="' . esc_attr($form['action']) . '" />';
+            echo '<input type="hidden" name="mcws_order_id" value="' . esc_attr((string) $form['order_id']) . '" />';
+            wp_nonce_field($form['action'] . '_' . $form['order_id'], '_wpnonce', true, false);
+            echo '</form>';
+        }
+    }
+
+    private static function submit_button_html(string $form_id, string $label, string $class = 'secondary'): string
+    {
+        return '<button type="submit" form="' . esc_attr($form_id) . '" class="button ' . esc_attr($class) . '">' . esc_html($label) . '</button>';
     }
 
     /**

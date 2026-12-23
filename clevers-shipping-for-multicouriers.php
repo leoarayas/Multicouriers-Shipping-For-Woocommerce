@@ -45,7 +45,7 @@ if (!defined('MCWS_PLUGIN_URL')) {
 }
 
 if (!defined('MCWS_VERSION')) {
-    define('MCWS_VERSION', '1.2.1');
+    define('MCWS_VERSION', '1.2.3');
 }
 
 if (!defined('MCWS_API_BASE_URL')) {

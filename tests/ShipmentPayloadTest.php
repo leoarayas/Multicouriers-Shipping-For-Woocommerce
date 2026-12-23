@@ -40,6 +40,23 @@ class ShipmentPayloadTest extends TestCase
         );
     }
 
+    public function test_keeps_a_street_named_after_a_tower_with_its_number(): void
+    {
+        // "torre" es parte del nombre de la calle, no un departamento.
+        $this->assertSame(
+            array('La Torre', '742', ''),
+            MCWS_Shipment_Service::split_address('La Torre 742')
+        );
+    }
+
+    public function test_extracts_the_apartment_without_a_comma(): void
+    {
+        $this->assertSame(
+            array('Av. Providencia', '1234', '302'),
+            MCWS_Shipment_Service::split_address('Av. Providencia 1234 depto 302')
+        );
+    }
+
     public function test_keeps_address_2_as_apartment(): void
     {
         $this->assertSame(
