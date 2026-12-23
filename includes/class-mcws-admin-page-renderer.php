@@ -142,6 +142,8 @@ class MCWS_Admin_Page_Renderer
         echo '</tbody>';
         echo '</table>';
 
+        self::render_shipment_settings();
+
         $show_advanced_url = wp_nonce_url(admin_url('admin.php?page=mcws-premium-status&mcws_debug=1'), 'mcws_toggle_debug', 'mcws_debug_nonce');
         $hide_advanced_url = admin_url('admin.php?page=mcws-premium-status');
         echo '<p style="margin-top:12px;">';
@@ -448,6 +450,62 @@ class MCWS_Admin_Page_Renderer
 
         $type = isset($alert['type']) ? (string) $alert['type'] : 'warning';
         printf('<div class="notice notice-%1$s"><p>%2$s</p></div>', esc_attr($type), esc_html((string) $alert['message']));
+    }
+
+    /**
+     * Sección "Shipments and labels" de la pantalla Premium.
+     *
+     * Apagada por defecto: activarla hace que la tienda emita una orden de flete
+     * real (que el courier factura) en cada pedido que entra al estado
+     * configurado.
+     */
+    public static function render_shipment_settings(): void
+    {
+        $settings = MCWS_Admin_Settings::get_shipment_settings();
+        $statuses = function_exists('wc_get_order_statuses')
+            ? wc_get_order_statuses()
+            : array('wc-processing' => __('Processing', 'clevers-shipping-for-multicouriers'));
+
+        echo '<hr />';
+        echo '<h2>' . esc_html__('Shipments and labels', 'clevers-shipping-for-multicouriers') . '</h2>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" style="max-width:900px;margin:16px 0;padding:16px;background:#fff;border:1px solid #dcdcde;border-radius:6px;">';
+        wp_nonce_field('mcws_save_shipment_settings');
+        echo '<input type="hidden" name="action" value="mcws_save_shipment_settings" />';
+
+        echo '<table class="form-table" role="presentation"><tbody>';
+
+        echo '<tr><th scope="row">' . esc_html__('Create the shipment automatically', 'clevers-shipping-for-multicouriers') . '</th><td>';
+        echo '<label><input type="checkbox" name="mcws_shipments_enabled" value="1"' . checked($settings['enabled'], 'yes', false) . ' /> ';
+        echo esc_html__('Create a freight order in Multicouriers when an order reaches the status below', 'clevers-shipping-for-multicouriers') . '</label>';
+        echo '<p class="description">' . esc_html__('Off by default. Creating a shipment produces a real freight order that the courier invoices. If it fails, the order status is never changed: the order panel shows the reason and a retry button.', 'clevers-shipping-for-multicouriers') . '</p>';
+        echo '</td></tr>';
+
+        echo '<tr><th scope="row"><label for="mcws-trigger-status">' . esc_html__('Order status that triggers emission', 'clevers-shipping-for-multicouriers') . '</label></th><td>';
+        echo '<select id="mcws-trigger-status" name="mcws_trigger_status">';
+        foreach ($statuses as $status_key => $status_label) {
+            echo '<option value="' . esc_attr((string) $status_key) . '"' . selected($settings['trigger_status'], (string) $status_key, false) . '>' . esc_html((string) $status_label) . '</option>';
+        }
+        echo '</select>';
+        echo '<p class="description">' . esc_html__('The shipment is created only once, on the transition into this status, and only if the order does not have a shipment yet.', 'clevers-shipping-for-multicouriers') . '</p>';
+        echo '</td></tr>';
+
+        echo '<tr><th scope="row">' . esc_html__('Who pays the shipping cost', 'clevers-shipping-for-multicouriers') . '</th><td>';
+        echo '<label><input type="radio" name="mcws_payment_type" value="account"' . checked($settings['payment_type'], 'account', false) . ' /> ';
+        echo esc_html__('On account: the store already charged the shipping in the checkout, so the freight is billed to the store account', 'clevers-shipping-for-multicouriers') . '</label><br />';
+        echo '<label><input type="radio" name="mcws_payment_type" value="on_delivery"' . checked($settings['payment_type'], 'on_delivery', false) . ' /> ';
+        echo esc_html__('On delivery: the receiver pays the shipping to the courier when the parcel arrives', 'clevers-shipping-for-multicouriers') . '</label>';
+        echo '<p class="description">' . esc_html__('This is sent to the courier as the freight payment type on every shipment. On account requires the emission credentials of the store to have a current account configured in Multicouriers; without it the courier rejects the emission.', 'clevers-shipping-for-multicouriers') . '</p>';
+        echo '</td></tr>';
+
+        echo '<tr><th scope="row">' . esc_html__('Show tracking to the customer', 'clevers-shipping-for-multicouriers') . '</th><td>';
+        echo '<label><input type="checkbox" name="mcws_customer_tracking" value="1"' . checked($settings['customer_tracking'], 'yes', false) . ' /> ';
+        echo esc_html__('Show the tracking number and the label link in the customer order details', 'clevers-shipping-for-multicouriers') . '</label>';
+        echo '<p class="description">' . esc_html__('Off by default: the customer sees it only after the store syncs the shipment from the order panel.', 'clevers-shipping-for-multicouriers') . '</p>';
+        echo '</td></tr>';
+
+        echo '</tbody></table>';
+        submit_button(__('Save label settings', 'clevers-shipping-for-multicouriers'));
+        echo '</form>';
     }
 
     public static function render_admin_notice(): void

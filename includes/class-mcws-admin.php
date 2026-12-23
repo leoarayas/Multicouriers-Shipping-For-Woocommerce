@@ -25,6 +25,14 @@ class MCWS_Admin
 {
     public const OPTION_FIXED_RATES_TABLE = 'mcws_fixed_rates_table';
     public const OPTION_PREMIUM_SETTINGS = 'mcws_premium_settings';
+    /**
+     * Settings de emisión de etiquetas.
+     *
+     * Vive en su propia opción y no dentro de `mcws_premium_settings` porque
+     * `set_premium_token()` reescribe esa opción completa: guardar acá lo de
+     * envíos lo borraría cada vez que alguien rota la API key.
+     */
+    public const OPTION_SHIPMENT_SETTINGS = 'mcws_shipment_settings';
     public const TRANSIENT_PROJECT_STATUS = 'mcws_latest_project_status';
     public const TRANSIENT_USAGE_ALERT = 'mcws_usage_alert';
     public const PROJECT_STATUS_TTL = 30 * MINUTE_IN_SECONDS;
@@ -41,6 +49,7 @@ class MCWS_Admin
         add_action('admin_post_mcws_save_fixed_rates', [MCWS_Admin_Form_Handler::class, 'handle_save_fixed_rates']);
         add_action('admin_post_mcws_import_legacy_rates', [MCWS_Admin_Form_Handler::class, 'handle_import_legacy_rates']);
         add_action('admin_post_mcws_activate_premium', [MCWS_Admin_Form_Handler::class, 'handle_activate_premium']);
+        add_action('admin_post_mcws_save_shipment_settings', [MCWS_Admin_Form_Handler::class, 'handle_save_shipment_settings']);
 
         add_action('admin_post_mcws_run_diagnostics', [MCWS_Admin_Diagnostics::class, 'handle_run_diagnostics']);
         add_action('admin_post_mcws_export_diagnostics', [MCWS_Admin_Diagnostics::class, 'handle_export_diagnostics']);

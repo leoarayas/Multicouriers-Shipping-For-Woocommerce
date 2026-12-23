@@ -45,7 +45,7 @@ if (!defined('MCWS_PLUGIN_URL')) {
 }
 
 if (!defined('MCWS_VERSION')) {
-    define('MCWS_VERSION', '1.2.1');
+    define('MCWS_VERSION', '1.2.3');
 }
 
 if (!defined('MCWS_API_BASE_URL')) {
@@ -71,6 +71,12 @@ require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-admin-diagnostics.php';
 require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-admin-page-renderer.php';
 require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-admin-menu.php';
 require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-admin.php';
+
+// Shipments (labels + tracking): the service builds the payload from the order,
+// the panel owns the order screen and the customer view is read-only.
+require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-shipment-service.php';
+require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-order-panel.php';
+require_once MCWS_PLUGIN_DIR . 'includes/class-mcws-tracking.php';
 
 add_action('before_woocommerce_init', static function () {
     if (class_exists(\Automattic\WooCommerce\Utilities\FeaturesUtil::class)) {
@@ -125,6 +131,9 @@ add_action('woocommerce_blocks_loaded', static function () {
 
 MCWS_Chile_Address::init();
 MCWS_Admin::init();
+MCWS_Shipment_Service::init();
+MCWS_Order_Panel::init();
+MCWS_Tracking::init();
 
 add_action('woocommerce_checkout_create_order_shipping_item', static function ($item, $package_key, $package, $order) {
     if (!function_exists('WC') || !WC()->session) {

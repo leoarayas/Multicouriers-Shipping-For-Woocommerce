@@ -289,6 +289,378 @@ class MCWS_Api_Client
         return array('ok' => $status >= 200 && $status < 300, 'status' => $status, 'error' => '', 'correlation_id' => $correlation);
     }
 
+    /**
+     * Alta de un envío (`POST /v1/shipments`).
+     *
+     * 202 es alta nueva, 200 es replay idempotente (ya existía con el mismo
+     * payload) y 409 es conflicto de referencia (el payload cambió sobre un
+     * envío que ya no es editable). Los tres traen el envío en `data`, así que
+     * los tres se leen igual: un 409 no es un error de transporte, es un
+     * envío existente con otros datos. El `id` sirve para sincronizar en vez
+     * de seguir creando.
+     *
+     * Decisión: los envíos **no** pasan por el circuit breaker de las
+     * cotizaciones. Una cotización se puede omitir ("no hay tarifas ahora");
+     * una emisión no. Con el circuito abierto, este método tendría que
+     * devolver un error inventado y el panel no podría distinguirlo de un
+     * rechazo real de Multicouriers, que es justo el dato que el operador
+     * necesita para decidir entre corregir datos y reintentar. Tampoco
+     * reintenta solo: un timeout puede haber creado la orden de flete, y quien
+     * resuelve esa ambigüedad es el estado `unknown` del servidor, no el
+     * cliente.
+     *
+     * @param array<string, mixed> $payload Contrato en `docs/envios-etiquetas-y-tracking.md` §5.
+     * @return array{ok: bool, status: int, shipment: array<string, mixed>, error: string, error_code: string, conflict: bool, correlation_id: string}
+     */
+    public function create_shipment(array $payload): array
+    {
+        $result = $this->build_shipment_result(
+            $this->send('POST', $this->base_url . 'v1/shipments', (string) wp_json_encode($payload))
+        );
+
+        $context = array(
+            'status' => $result['status'],
+            'error_code' => $result['error_code'],
+            'correlation_id' => $result['correlation_id'],
+        );
+
+        if ($result['ok']) {
+            $context['shipment_id'] = (int) ($result['shipment']['id'] ?? 0);
+            $context['outcome'] = $result['status'] === 200 ? 'replay' : 'created';
+            MCWS_Logger::info('Envio aceptado por Multicouriers', $context);
+        } elseif ($result['conflict']) {
+            $context['existing_shipment_id'] = (int) ($result['shipment']['id'] ?? 0);
+            MCWS_Logger::warning('Conflicto de referencia al crear envio', $context);
+        } else {
+            MCWS_Logger::warning('Alta de envio rechazada', $context);
+        }
+
+        return $result;
+    }
+
+    /**
+     * Estado de un envío (`GET /v1/shipments/{id}`). Nunca llama al courier:
+     * lee lo persistido en Multicouriers.
+     *
+     * @return array{ok: bool, status: int, shipment: array<string, mixed>, error: string, error_code: string, conflict: bool, correlation_id: string}
+     */
+    public function get_shipment(int $id): array
+    {
+        $id = max(1, $id);
+
+        return $this->build_shipment_result($this->send('GET', $this->base_url . 'v1/shipments/' . $id));
+    }
+
+    /**
+     * Tracking de un envío (`GET /v1/shipments/{id}/tracking`).
+     *
+     * `refresh` pide despachar la sincronización contra el courier; el
+     * servidor respeta su ventana de cache, así que no es un bypass.
+     *
+     * @return array{ok: bool, status: int, tracking: array<string, mixed>, tracking_number: string, events: array<int, mixed>, error: string, error_code: string, correlation_id: string}
+     */
+    public function get_tracking(int $id, bool $refresh = false): array
+    {
+        $id = max(1, $id);
+        $url = $this->base_url . 'v1/shipments/' . $id . '/tracking';
+        if ($refresh) {
+            $url .= '?refresh=1';
+        }
+
+        $result = $this->build_shipment_result($this->send('GET', $url));
+        $tracking = $result['shipment'];
+
+        return array(
+            'ok' => $result['ok'],
+            'status' => $result['status'],
+            'tracking' => $tracking,
+            'tracking_number' => isset($tracking['tracking_number']) ? (string) $tracking['tracking_number'] : '',
+            'events' => isset($tracking['events']) && is_array($tracking['events']) ? $tracking['events'] : array(),
+            'error' => $result['error'],
+            'error_code' => $result['error_code'],
+            'correlation_id' => $result['correlation_id'],
+        );
+    }
+
+    /**
+     * Reencola un envío `failed` (`POST /v1/shipments/{id}/resubmit`).
+     *
+     * El servidor hace la transición de forma atómica y limita los intentos;
+     * un 409 acá significa que el envío no está en `failed` (o quedó en
+     * `unknown`, que exige reconciliar antes de reintentar).
+     *
+     * @return array{ok: bool, status: int, shipment: array<string, mixed>, error: string, error_code: string, conflict: bool, correlation_id: string}
+     */
+    public function resubmit_shipment(int $id): array
+    {
+        $id = max(1, $id);
+
+        return $this->build_shipment_result($this->send('POST', $this->base_url . 'v1/shipments/' . $id . '/resubmit'));
+    }
+
+    /**
+     * Cierra a mano la ambigüedad de un envío `unknown`
+     * (`POST /v1/shipments/{id}/resolve`).
+     *
+     * @return array{ok: bool, status: int, shipment: array<string, mixed>, error: string, error_code: string, conflict: bool, correlation_id: string}
+     */
+    public function resolve_shipment(
+        int $id,
+        bool $emitted,
+        ?string $providerShipmentId = null,
+        ?string $trackingNumber = null
+    ): array {
+        $payload = array('emitted' => $emitted);
+        if ($providerShipmentId !== null && trim($providerShipmentId) !== '') {
+            $payload['provider_shipment_id'] = trim($providerShipmentId);
+        }
+        if ($trackingNumber !== null && trim($trackingNumber) !== '') {
+            $payload['tracking_number'] = trim($trackingNumber);
+        }
+
+        return $this->build_shipment_result($this->send(
+            'POST',
+            $this->base_url . 'v1/shipments/' . max(1, $id) . '/resolve',
+            (string) wp_json_encode($payload)
+        ));
+    }
+
+    /**
+     * Comunas de una ciudad, con el código que usa el courier para emitir
+     * (`GET /v1/communes?city_code=<code>`).
+     *
+     * @return array{ok: bool, status: int, communes: array<int, array<string, mixed>>, error: string, error_code: string, correlation_id: string}
+     */
+    public function get_communes(string $city_code): array
+    {
+        $city_code = trim($city_code);
+        if ($city_code === '') {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'communes' => array(),
+                'error' => __('A city code is required to list the communes.', 'clevers-shipping-for-multicouriers'),
+                'error_code' => 'missing_city_code',
+                'correlation_id' => '',
+            );
+        }
+
+        $response = $this->send('GET', $this->base_url . 'v1/communes?city_code=' . rawurlencode($city_code));
+        $data = $response['data'];
+        $communes = isset($data['data']) && is_array($data['data']) ? $data['data'] : array();
+
+        return array(
+            'ok' => $response['error'] === '' && $response['status'] >= 200 && $response['status'] < 300,
+            'status' => (int) $response['status'],
+            'communes' => $communes,
+            'error' => $response['error'] !== '' ? $response['error'] : $this->extract_error_message((int) $response['status'], $data),
+            'error_code' => isset($data['error_code']) && is_string($data['error_code']) ? trim($data['error_code']) : '',
+            'correlation_id' => $response['correlation_id'],
+        );
+    }
+
+    /**
+     * Catálogo público de ciudades con su código de courier
+     * (`GET /cities/courier`). No lleva firma ni token: es público y no expone
+     * datos del proyecto. Sirve para traducir la comuna del pedido al
+     * `city_code` que pide `/v1/communes`.
+     *
+     * @return array{ok: bool, status: int, cities: array<int, array<string, mixed>>, error: string, correlation_id: string}
+     */
+    public function get_courier_cities(): array
+    {
+        $response = $this->send('GET', $this->base_url . 'cities/courier', '', false);
+        $data = $response['data'];
+        $cities = isset($data['data']) && is_array($data['data']) ? $data['data'] : array();
+
+        return array(
+            'ok' => $response['error'] === '' && $response['status'] >= 200 && $response['status'] < 300,
+            'status' => (int) $response['status'],
+            'cities' => $cities,
+            'error' => $response['error'],
+            'correlation_id' => $response['correlation_id'],
+        );
+    }
+
+    /**
+     * Request firmado (o público) contra la API de Multicouriers.
+     *
+     * El middleware del servidor firma el **body crudo**. En los GET el body es
+     * la cadena vacía: firmar `[]` o `{}` responde 401.
+     *
+     * @return array{status: int, data: array<string, mixed>|null, error: string, correlation_id: string}
+     */
+    private function send(string $method, string $url, string $body = '', bool $signed = true): array
+    {
+        $correlation_id = $this->generate_correlation_id();
+        $headers = array(
+            'Accept' => 'application/json',
+            'X-MC-Correlation-ID' => $correlation_id,
+        );
+
+        if ($signed) {
+            $signature = $this->build_signature_headers($body);
+            $headers = array(
+                'Authorization' => 'Bearer ' . $this->token,
+                'X-MC-Store-Domain' => $this->resolve_store_domain(),
+                'X-MC-Timestamp' => $signature['timestamp'],
+                'X-MC-Nonce' => $signature['nonce'],
+                'X-MC-Signature' => $signature['signature'],
+            ) + $headers + $this->site_context_headers();
+        }
+
+        $args = array(
+            'method' => $method,
+            'timeout' => 20,
+            'headers' => $headers,
+        );
+
+        if ($method === 'GET') {
+            $response = wp_remote_get($url, $args);
+        } else {
+            if ($body !== '') {
+                $args['headers']['Content-Type'] = 'application/json';
+            }
+            $args['body'] = $body;
+            $args['data_format'] = 'body';
+            $response = wp_remote_post($url, $args);
+        }
+
+        if (is_wp_error($response)) {
+            return array(
+                'status' => 0,
+                'data' => null,
+                'error' => $response->get_error_message(),
+                'correlation_id' => $correlation_id,
+            );
+        }
+
+        $status = (int) wp_remote_retrieve_response_code($response);
+        $raw = (string) wp_remote_retrieve_body($response);
+        $data = json_decode($raw, true);
+        $correlation = $this->extract_correlation_id($response, is_array($data) ? $data : null, $correlation_id);
+
+        return array(
+            'status' => $status,
+            'data' => is_array($data) ? $data : null,
+            'error' => '',
+            'correlation_id' => $correlation,
+        );
+    }
+
+    /**
+     * Normaliza la respuesta de un endpoint de envíos al contrato que consumen
+     * el servicio y el panel del pedido.
+     *
+     * @param array{status: int, data: array<string, mixed>|null, error: string, correlation_id: string} $response
+     * @return array{ok: bool, status: int, shipment: array<string, mixed>, error: string, error_code: string, conflict: bool, correlation_id: string}
+     */
+    private function build_shipment_result(array $response): array
+    {
+        $status = (int) $response['status'];
+        $data = $response['data'];
+        $correlation = (string) $response['correlation_id'];
+        $shipment = isset($data['data']) && is_array($data['data']) ? $data['data'] : array();
+        $error_code = isset($data['error_code']) && is_string($data['error_code']) ? trim($data['error_code']) : '';
+
+        if ((string) $response['error'] !== '') {
+            return array(
+                'ok' => false,
+                'status' => 0,
+                'shipment' => array(),
+                'error' => sprintf(
+                    /* translators: %s: transport error returned by WordPress. */
+                    __('Could not reach Multicouriers: %s', 'clevers-shipping-for-multicouriers'),
+                    (string) $response['error']
+                ),
+                'error_code' => 'transport',
+                'conflict' => false,
+                'correlation_id' => $correlation,
+            );
+        }
+
+        if ($status >= 200 && $status < 300 && is_array($data)) {
+            return array(
+                'ok' => true,
+                'status' => $status,
+                'shipment' => $shipment,
+                'error' => '',
+                'error_code' => '',
+                'conflict' => false,
+                'correlation_id' => $correlation,
+            );
+        }
+
+        return array(
+            'ok' => false,
+            'status' => $status,
+            'shipment' => $shipment,
+            'error' => $this->extract_error_message($status, $data),
+            'error_code' => $error_code,
+            'conflict' => $status === 409,
+            'correlation_id' => $correlation,
+        );
+    }
+
+    /**
+     * Mensaje legible para el operador. Se prefiere el del servidor (nombra el
+     * dato que falta); si no vino, se traduce el código HTTP a algo accionable
+     * en vez de mostrar un número pelado.
+     *
+     * @param array<string, mixed>|null $data
+     */
+    private function extract_error_message(int $status, ?array $data): string
+    {
+        $message = '';
+        if (is_array($data)) {
+            foreach (array('message', 'error') as $key) {
+                if (isset($data[$key]) && is_string($data[$key]) && trim($data[$key]) !== '') {
+                    $message = trim($data[$key]);
+                    break;
+                }
+            }
+        }
+
+        if ($message !== '' && $status === 422 && isset($data['errors']) && is_array($data['errors'])) {
+            // El mensaje genérico de validación no dice qué campo falló.
+            foreach ($data['errors'] as $field_errors) {
+                if (is_array($field_errors) && isset($field_errors[0]) && is_string($field_errors[0]) && trim($field_errors[0]) !== '') {
+                    return $message . ' ' . trim($field_errors[0]);
+                }
+                if (is_string($field_errors) && trim($field_errors) !== '') {
+                    return $message . ' ' . trim($field_errors);
+                }
+            }
+        }
+
+        if ($message !== '') {
+            return $message;
+        }
+
+        switch (true) {
+            case $status === 401:
+                return __('Multicouriers rejected the API key. Check the key on WooCommerce > Multicouriers Premium.', 'clevers-shipping-for-multicouriers');
+            case $status === 403:
+                return __('Multicouriers refused the request: the API key expired, the subscription is inactive or the store domain does not match the project.', 'clevers-shipping-for-multicouriers');
+            case $status === 404:
+                return __('That shipment does not exist in Multicouriers for this store.', 'clevers-shipping-for-multicouriers');
+            case $status === 409:
+                return __('Multicouriers reports a conflict with this shipment.', 'clevers-shipping-for-multicouriers');
+            case $status === 422:
+                return __('Multicouriers rejected the shipment data. Check the receiver data and the commune code.', 'clevers-shipping-for-multicouriers');
+            case $status === 429:
+                return __('The API usage limit for this key was reached. Try again later or raise the plan limit.', 'clevers-shipping-for-multicouriers');
+            case $status >= 500:
+                return __('Multicouriers is not available right now. Nothing was created; try again later.', 'clevers-shipping-for-multicouriers');
+        }
+
+        return sprintf(
+            /* translators: %d: HTTP status code. */
+            __('Multicouriers responded with HTTP %d.', 'clevers-shipping-for-multicouriers'),
+            $status
+        );
+    }
+
     private function get_cached_quote(array $payload, int $cache_minutes): ?array
     {
         $key = $this->get_quote_cache_key($payload);
